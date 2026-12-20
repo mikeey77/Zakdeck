@@ -11,8 +11,8 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <title>Zakdeck – kaarten op zak</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="trystero.js"></script>
+<script src="qrcode.js"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#0F3D2E;color:#F4EFE3;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -211,7 +211,10 @@ function bValidSet(cards,R){
 
 // ---------- local UI state ----------
 var S={screen:'home',name:store('zakdeck-name')||'',isHost:false,code:'',myId:null,view:null,sel:[],selSrc:'hand',passMode:false,tableMode:false,menu:false,err:'',status:'',swapHand:null,wishLoad:false};
-var peer=null, hostConn=null, conns={};
+var room=null, msg=null, hostPeer=null, conns={};
+var APP_ID='zakdeck.mikeey77.github.io/v2';
+var ICE={turnConfig:[{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]};
+function send(d,to){if(!msg)return;try{msg.send(d,{target:to}).catch(function(){});}catch(e){}}
 var settings={mode:'free',n:7,flip:true,jokers:false,zrules:Object.assign({},ZRULES_DEF),zjokers:true,brules:Object.assign({},BRULES_DEF),bjokers:true};
 try{var saved=JSON.parse(store('zakdeck-settings')||'null');if(saved){Object.assign(settings,saved);settings.zrules=Object.assign({},ZRULES_DEF,saved.zrules||{});settings.brules=Object.assign({},BRULES_DEF,saved.brules||{});}}catch(e){}
 function saveSettings(){store('zakdeck-settings',JSON.stringify(settings));}
@@ -224,7 +227,7 @@ function pidx(id){for(var i=0;i<G.players.length;i++)if(G.players[i].id===id)ret
 function addLog(t){G.log.unshift(t);if(G.log.length>30)G.log.length=30;}
 function recycle(){if(G.discard.length<2)return false;var top=G.discard.pop();G.deck=shuffle(G.deck.concat(G.discard));G.discard=[top];return true;}
 function fail(from,msg){
-  if(from===S.myId)toast(msg);else{var c=conns[from];if(c&&c.open)try{c.send({t:'err',m:msg});}catch(e){}}
+  if(from===S.myId)toast(msg);else send({t:'err',m:msg},from);
 }
 
 function hostJoin(id,name,conn){
@@ -238,7 +241,7 @@ function hostJoin(id,name,conn){
     if(G.scores[old]!==undefined){G.scores[id]=G.scores[old];if(old!==id)delete G.scores[old];}
     seat.id=id;seat.online=true;addLog(name+' is terug aan tafel');
   } else {
-    if(G.players.length>=8){if(conn)conn.send({t:'full'});return;}
+    if(G.players.length>=8){if(conn)send({t:'full'},id);return;}
     var taken={};G.players.forEach(function(p){taken[p.name.toLowerCase()]=1;});
     var base=name,k=2;while(taken[name.toLowerCase()])name=base+' '+(k++);
     G.players.push({id:id,name:name,online:true,color:COLORS[G.players.length%COLORS.length]});
@@ -482,15 +485,15 @@ function viewFor(id){
 function broadcast(){
   G.players.forEach(function(q){
     if(q.id===S.myId)return;
-    var c=conns[q.id];if(c&&c.open){try{c.send({t:'state',v:viewFor(q.id)});}catch(e){}}
+    if(q.online&&conns[q.id])send({t:'state',v:viewFor(q.id)},q.id);
   });
   onState(viewFor(S.myId));
 }
 
-// ---------- networking ----------
+// ---------- networking (Trystero: telefoons vinden elkaar via openbare Nostr-relays, daarna direct WebRTC) ----------
 function act(a){
   if(S.isHost)apply(S.myId,a);
-  else if(hostConn&&hostConn.open)hostConn.send(Object.assign({t:'act'},a));
+  else if(hostPeer)send(Object.assign({t:'act'},a),hostPeer);
   else toast('Geen verbinding met de tafel');
 }
 function onState(v){
@@ -505,58 +508,55 @@ function onState(v){
 var wakeLock=null;
 function wake(){if(wakeLock||!('wakeLock' in navigator))return;navigator.wakeLock.request('screen').then(function(l){wakeLock=l;l.addEventListener('release',function(){wakeLock=null;});}).catch(function(){});}
 document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&S.screen==='game')wake();});
-function needPeer(){
-  if(typeof Peer==='undefined'){S.err='De verbindingsbibliotheek kon niet laden. Heb je internet?';S.screen='error';render();return false;}
+function needNet(){
+  if(typeof Trystero==='undefined'){S.err='De verbindingsbibliotheek kon niet laden. Ververs de pagina.';S.screen='error';render();return false;}
+  if(!window.RTCPeerConnection){S.err='Deze browser kan geen directe verbinding maken. Open Zakdeck in Safari of Chrome.';S.screen='error';render();return false;}
   return true;
 }
+function openRoom(code,onMsg){
+  if(room){try{room.leave();}catch(e){}}
+  var cfg=Object.assign({appId:APP_ID,identity:'none'},ICE);
+  var tr=new URLSearchParams(location.search).get('relay');if(tr&&/^ws:\/\/localhost:\d+$/.test(tr))cfg.relayConfig={urls:[tr]};
+  room=Trystero.joinRoom(cfg,code);
+  msg=room.makeAction('m');
+  msg.onMessage(function(d,ctx){if(d&&typeof d==='object')onMsg(d,ctx.peerId);});
+  if(room.onError)room.onError(function(e){console.warn('room error',e);});
+  return room.getSelf().then(function(me){S.myId=me.peerId;return me.peerId;});
+}
 function startHost(){
-  if(!needPeer())return;
+  if(!needNet())return;
   S.isHost=true;S.code=genCode();S.screen='connecting';S.status='Tafel openen…';render();
-  peer=new Peer(PREFIX+S.code,{debug:0});
-  peer.on('open',function(id){S.myId=id;G=freshG();hostJoin(id,S.name,null);});
-  peer.on('connection',function(conn){
-    conn.on('data',function(d){
-      if(!d||typeof d!=='object')return;
-      if(d.t==='join')hostJoin(conn.peer,d.name,conn);
-      else if(d.t==='act')apply(conn.peer,d);
-    });
-    conn.on('close',function(){var p=pl(conn.peer);if(p){p.online=false;addLog(p.name+' is weg');}delete conns[conn.peer];broadcast();});
+  conns={};
+  openRoom(S.code,function(d,from){
+    if(d.t==='join'){conns[from]=true;hostJoin(from,d.name,true);}
+    else if(d.t==='act')apply(from,d);
   });
-  peer.on('disconnected',function(){try{peer.reconnect();}catch(e){}});
-  peer.on('error',function(e){
-    if(e.type==='unavailable-id'){try{peer.destroy();}catch(x){}startHost();return;}
-    if(S.screen==='connecting'){S.err='Kon geen tafel openen ('+e.type+').';S.screen='error';render();}
-    else toast('Verbindingsfout: '+e.type);
-  });
+  room.onPeerJoin(function(c){send({t:'host',code:S.code},c.peerId);});
+  room.onPeerLeave(function(c){var p=pl(c.peerId);delete conns[c.peerId];if(p){p.online=false;addLog(p.name+' is weg');broadcast();}});
+  room.getSelf().then(function(me){
+    G=freshG();S.myId=me.peerId;hostJoin(me.peerId,S.name,null);
+  }).catch(function(e){S.err='Kon geen tafel openen ('+(e&&e.message||e)+').';S.screen='error';render();});
 }
 function joinTable(code){
-  if(!needPeer())return;
+  if(!needNet())return;
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length<4){toast('Vul een geldige tafelcode in');return;}
-  S.isHost=false;S.code=code;S.screen='connecting';S.status='Verbinden met tafel '+code+'…';render();
-  if(peer){try{peer.destroy();}catch(e){}}
-  peer=new Peer({debug:0});
-  peer.on('open',function(id){
-    S.myId=id;
-    hostConn=peer.connect(PREFIX+code,{reliable:true});
-    var ok=false;
-    var timer=setTimeout(function(){if(!ok){S.err='Tafel '+code+' reageert niet. Klopt de code, en staat de host-telefoon aan?';S.screen='error';render();}},15000);
-    hostConn.on('open',function(){ok=true;clearTimeout(timer);hostConn.send({t:'join',name:S.name});});
-    hostConn.on('data',function(d){
-      if(d&&d.t==='state')onState(d.v);
-      else if(d&&d.t==='err')toast(d.m);
-      else if(d&&d.t==='full'){S.err='Deze tafel is vol (max 8).';S.screen='error';render();}
-    });
-    hostConn.on('close',function(){if(S.screen!=='home'){S.err='De verbinding met de tafel is verbroken. Opnieuw meedoen met dezelfde naam geeft je je kaarten terug.';S.screen='error';render();}});
+  S.isHost=false;S.code=code;S.screen='connecting';S.status='Zoeken naar tafel '+code+'…';render();
+  hostPeer=null;
+  var timer=setTimeout(function(){if(!hostPeer&&S.screen==='connecting'){S.err='Tafel '+code+' niet gevonden. Klopt de code, en staat Zakdeck open op de telefoon van de host? Zitten jullie op verschillende netwerken, probeer dan dezelfde wifi of een hotspot.';S.screen='error';render();}},30000);
+  openRoom(code,function(d,from){
+    if(d.t==='host'){if(!hostPeer){hostPeer=from;clearTimeout(timer);S.status='Gevonden! Aanschuiven…';render();send({t:'join',name:S.name},from);}return;}
+    if(from!==hostPeer)return;
+    if(d.t==='state')onState(d.v);
+    else if(d.t==='err')toast(d.m);
+    else if(d.t==='full'){S.err='Deze tafel is vol (max 8).';S.screen='error';render();}
   });
-  peer.on('error',function(e){
-    S.err=e.type==='peer-unavailable'?'Tafel '+code+' niet gevonden. Klopt de code?':'Verbindingsfout ('+e.type+').';
-    S.screen='error';render();
-  });
+  room.onPeerLeave(function(c){if(c.peerId===hostPeer&&S.screen!=='home'){hostPeer=null;S.err='De verbinding met de host is verbroken. Opnieuw meedoen met dezelfde naam geeft je je kaarten terug.';S.screen='error';render();}});
+  room.getSelf().catch(function(e){clearTimeout(timer);S.err='Verbindingsfout ('+(e&&e.message||e)+').';S.screen='error';render();});
 }
 function leave(){
-  try{if(peer)peer.destroy();}catch(e){}
-  peer=null;hostConn=null;conns={};S.view=null;S.sel=[];S.passMode=false;S.tableMode=false;S.menu=false;S.screen='home';
+  try{if(room)room.leave();}catch(e){}
+  room=null;msg=null;hostPeer=null;conns={};S.view=null;S.sel=[];S.passMode=false;S.tableMode=false;S.menu=false;S.screen='home';
   if(isWeb()&&location.hash)history.replaceState(null,'',location.pathname+location.search);
   render();
 }
@@ -896,7 +896,7 @@ var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeou
 window.addEventListener('beforeunload',function(e){if(S.isHost&&S.view&&S.view.players.length>1){e.preventDefault();e.returnValue='';}});
 if(isWeb()&&'serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
 render();
-window.__zakdeck={S:S,G:function(){return G;},apply:apply,hostJoin:hostJoin};
+window.__zakdeck={send:send,S:S,G:function(){return G;},apply:apply,hostJoin:hostJoin};
 })();
 </script>
 </body>
