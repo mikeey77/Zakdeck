@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F3D2E">
+<title>Zakdeck – kaarten op zak</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0F3D2E;color:#F4EFE3;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overscroll-behavior:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:none}
+button:disabled{opacity:.45;cursor:default}
+#app{max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:14px;padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 18px)}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.logo{position:relative;width:28px;height:32px}
+.logo i{position:absolute;width:20px;height:28px;border-radius:4px}
+.logo i:first-child{left:0;top:2px;background:#8E2C2C;transform:rotate(-12deg)}
+.logo i:last-child{left:8px;top:0;background:#F4EFE3;color:#C8102E;font-style:normal;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.chip{font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:#1C5641;color:#BFE3CF;white-space:nowrap}
+.chip.gold{background:#E8B44C;color:#14231C}
+h1{margin:0;font-size:30px;line-height:1.15;letter-spacing:-.02em}
+p{margin:0}
+.muted{color:#BFD6CA;font-size:14px;line-height:1.45}
+.label{font-size:12px;font-weight:600;color:#BFD6CA;text-transform:uppercase;letter-spacing:.06em}
+.panel{background:#14493A;border-radius:18px;padding:14px}
+.field{width:100%;height:50px;border-radius:14px;border:2px solid #2E6B54;background:#0B3226;padding:0 14px;font-size:16px;outline:none}
+.field:focus{border-color:#E8B44C}
+.btn{height:52px;border-radius:16px;background:#1C5641;font-weight:600;font-size:15px;padding:0 14px}
+.btn.primary{background:#E8B44C;color:#14231C;font-weight:700;font-size:16px}
+.btn.small{height:40px;border-radius:12px;font-size:13px}
+.btn.ghost{background:transparent;border:1px solid #2E6B54}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.code{font-weight:800;font-size:34px;letter-spacing:.12em}
+.qrbox{background:#F4EFE3;color:#14231C;border-radius:20px;padding:16px;display:flex;align-items:center;gap:16px}
+.qrbox svg{width:132px;height:132px;flex-shrink:0;display:block}
+.player{height:44px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:12px;background:#14493A}
+.av{width:28px;height:28px;border-radius:50%;color:#14231C;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.opps{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.opp{flex:1 0 auto;min-width:118px;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:#14493A;border:2px solid transparent;text-align:left}
+.opp.turn{border-color:#E8B44C}
+.opp.target{border-color:#9BD3B5;background:#1C5641;animation:pulse 1s infinite alternate}
+@keyframes pulse{to{background:#24694F}}
+.opp b{display:block;font-size:14px}
+.opp small{font-size:12px;color:#BFD6CA}
+.table{flex:1;min-height:250px;border-radius:24px;background:#14493A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px}
+.piles{display:flex;align-items:flex-end;gap:28px}
+.pile{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;padding:0}
+.pile>span{font-size:13px;color:#BFD6CA}
+.back{width:88px;height:126px;border-radius:10px;background:#8E2C2C;border:4px solid #F4EFE3;display:flex;align-items:center;justify-content:center;box-shadow:3px 3px 0 #7D2626,6px 6px 0 #6E2121}
+.back i{width:54px;height:92px;border-radius:6px;border:1.5px solid #E8B44C;display:flex;align-items:center;justify-content:center;color:#E8B44C;font-style:normal;font-size:22px}
+.empty{width:88px;height:126px;border-radius:10px;border:2px dashed #2E6B54;display:flex;align-items:center;justify-content:center;color:#5E7D6F;font-size:12px}
+.card{width:88px;height:126px;border-radius:10px;background:#FBF8F1;color:#14231C;padding:7px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 20px rgba(0,0,0,.25);font-weight:800;user-select:none}
+.card.red{color:#C8102E}
+.card .tl{font-size:19px;line-height:19px;text-align:center;align-self:flex-start}
+.card .mid{align-self:center;font-size:38px;line-height:38px;font-weight:400}
+.card .br{font-size:19px;line-height:19px;text-align:center;align-self:flex-end;transform:rotate(180deg)}
+.turnline{font-size:13px;font-weight:700;color:#E8B44C;text-transform:uppercase;letter-spacing:.08em;text-align:center}
+.lastlog{font-size:14px;text-align:center;min-height:20px}
+.hand{height:150px;display:flex;justify-content:center;align-items:flex-end;padding-bottom:16px}
+.hand .card{width:66px;height:96px;padding:5px;flex-shrink:0;border:2px solid #FBF8F1;transform-origin:bottom center;transition:transform .15s}
+.hand .card .tl{font-size:15px;line-height:15px}
+.hand .card .mid{font-size:24px;line-height:24px;align-self:flex-end}
+.hand .card .br{display:none}
+.hand .card.sel{border-color:#E8B44C}
+.hand .none{color:#5E7D6F;font-size:14px;align-self:center}
+.big .back,.big .empty,.big .card{width:116px;height:166px}
+.big .card .mid{font-size:50px;line-height:50px}
+.big .card .tl,.big .card .br{font-size:24px;line-height:24px}
+.log{display:flex;flex-direction:column;gap:6px}
+.log div{font-size:14px;padding:8px 12px;border-radius:10px;background:#123F31}
+.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.seat{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:16px;background:#123F31;border:2px solid #123F31}
+.seat.turn{border-color:#E8B44C}
+.seat .av{width:36px;height:36px;font-size:14px}
+.seat b{font-size:14px}.seat small{font-size:12px;color:#BFD6CA}
+.menu{display:flex;flex-direction:column;gap:8px}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:#F4EFE3;color:#14231C;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90%;text-align:center;z-index:9}
+.stepper{display:flex;align-items:center;gap:10px}
+.stepper button{width:44px;height:44px;border-radius:12px;background:#1C5641;font-size:20px;font-weight:700}
+.stepper b{min-width:28px;text-align:center;font-size:20px}
+.check{display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px}
+.check input{width:22px;height:22px;accent-color:#E8B44C}
+.center{text-align:center}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid #2E6B54;border-top-color:#E8B44C;animation:sp 1s linear infinite;margin:0 auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"><div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;text-align:center"><h1>Zakdeck</h1><p class="muted">Dit voorbeeld kan het spel niet starten. Open de Zakdeck-link in Safari of Chrome.</p></div></div>
+<script>
+(function(){
+'use strict';
+var SUITS=['♠','♥','♣','♦'], RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+var COLORS=['#E8B44C','#9BD3B5','#F4EFE3','#F2A07B','#A9C6F5','#D7B4F0','#F5D37A','#8FD1D1'];
+var PREFIX='zakdeck-v1-';
+
+// ---------- helpers ----------
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function newDeck(){var d=[];SUITS.forEach(function(s){RANKS.forEach(function(r){d.push(r+s);});});return shuffle(d);}
+function suit(c){return c.slice(-1);} function rank(c){return c.slice(0,-1);}
+function isRed(c){var s=suit(c);return s==='♥'||s==='♦';}
+function sortHand(h){h.sort(function(a,b){var ds=SUITS.indexOf(suit(a))-SUITS.indexOf(suit(b));return ds||RANKS.indexOf(rank(a))-RANKS.indexOf(rank(b));});}
+function genCode(){var ch='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',s='';for(var i=0;i<5;i++)s+=ch[Math.floor(Math.random()*ch.length)];return s;}
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}}
+function isWeb(){return location.protocol==='https:'||location.protocol==='http:';}
+function cardHTML(c,cls,attrs){
+  return '<div class="card'+(isRed(c)?' red':'')+(cls?' '+cls:'')+'" '+(attrs||'')+'><span class="tl">'+esc(rank(c))+'<br>'+suit(c)+'</span><span class="mid">'+suit(c)+'</span><span class="br">'+esc(rank(c))+'<br>'+suit(c)+'</span></div>';
+}
+function backHTML(){return '<div class="back"><i>♠</i></div>';}
+
+// ---------- local UI state ----------
+var S={screen:'home',name:store('zakdeck-name')||'',isHost:false,code:'',myId:null,view:null,sel:null,passMode:false,tableMode:false,menu:false,err:'',status:''};
+var peer=null, hostConn=null, conns={};
+var settings={n:7,flip:true};
+
+// ---------- host game state ----------
+var G={started:false,players:[],deck:[],discard:[],hands:{},turn:0,log:[]};
+function pl(id){for(var i=0;i<G.players.length;i++)if(G.players[i].id===id)return G.players[i];return null;}
+function addLog(t){G.log.unshift(t);if(G.log.length>30)G.log.length=30;}
+function recycle(){if(G.discard.length<2)return false;var top=G.discard.pop();G.deck=shuffle(G.deck.concat(G.discard));G.discard=[top];return true;}
+
+function hostJoin(id,name,conn){
+  name=String(name||'Speler').slice(0,16).trim()||'Speler';
+  var seat=null;
+  G.players.forEach(function(p){if(!p.online&&p.name.toLowerCase()===name.toLowerCase())seat=p;});
+  if(seat){ // terugkomen op je oude plek
+    G.hands[id]=G.hands[seat.id]||[]; if(seat.id!==id)delete G.hands[seat.id];
+    seat.id=id; seat.online=true; addLog(name+' is terug aan tafel');
+  } else {
+    if(G.players.length>=8){if(conn)conn.send({t:'full'});return;}
+    var taken={};G.players.forEach(function(p){taken[p.name.toLowerCase()]=1;});
+    var base=name,k=2;while(taken[name.toLowerCase()])name=base+' '+(k++);
+    G.players.push({id:id,name:name,online:true,color:COLORS[G.players.length%COLORS.length]});
+    G.hands[id]=G.hands[id]||[];
+    addLog(name+' schuift aan');
+  }
+  if(conn)conns[id]=conn;
+  broadcast();
+}
+
+function apply(from,a){
+  var p=pl(from); if(!p)return;
+  var hand=G.hands[from]=G.hands[from]||[];
+  var isHostAct=from===S.myId;
+  switch(a.a){
+    case 'start':
+      if(!isHostAct)return;
+      var n=Math.max(0,Math.min(20,a.n|0));
+      G.deck=newDeck();G.discard=[];G.players.forEach(function(q){G.hands[q.id]=[];});
+      for(var r=0;r<n;r++)G.players.forEach(function(q){if(G.deck.length)G.hands[q.id].push(G.deck.pop());});
+      G.players.forEach(function(q){sortHand(G.hands[q.id]);});
+      if(a.flip&&G.deck.length)G.discard.push(G.deck.pop());
+      G.turn=0;G.started=true;G.log=[];addLog('Nieuw potje · '+n+' kaarten elk');
+      break;
+    case 'draw':
+      if(!G.deck.length&&recycle())addLog('Aflegstapel geschud tot nieuwe trekstapel');
+      if(!G.deck.length){addLog('Trekstapel is leeg');break;}
+      hand.push(G.deck.pop());addLog(p.name+' pakte een kaart');break;
+    case 'play':
+      var i=hand.indexOf(a.c);if(i<0)return;hand.splice(i,1);G.discard.push(a.c);addLog(p.name+' legde '+a.c);break;
+    case 'take':
+      if(!G.discard.length)return;var c=G.discard.pop();hand.push(c);addLog(p.name+' pakte '+c+' van de aflegstapel');break;
+    case 'pass':
+      var to=pl(a.to);var j=hand.indexOf(a.c);if(!to||j<0||to.id===from)return;
+      hand.splice(j,1);G.hands[to.id].push(a.c);addLog(p.name+' gaf een kaart aan '+to.name);break;
+    case 'end':
+      if(!G.players.length)return;G.turn=(G.turn+1)%G.players.length;addLog('Beurt naar '+G.players[G.turn].name);break;
+    case 'sort': sortHand(hand);break;
+    case 'recycle': if(!isHostAct)return;if(recycle())addLog('Aflegstapel teruggeschud in de trekstapel');break;
+    default: return;
+  }
+  broadcast();
+}
+
+function viewFor(id){
+  return {
+    started:G.started,code:S.code,me:id,
+    players:G.players.map(function(q){return {id:q.id,name:q.name,color:q.color,online:q.online,count:(G.hands[q.id]||[]).length};}),
+    hand:(G.hands[id]||[]).slice(),
+    deck:G.deck.length,discard:G.discard.length,top:G.discard[G.discard.length-1]||null,
+    turnId:G.players[G.turn]?G.players[G.turn].id:null,log:G.log.slice(0,8)
+  };
+}
+function broadcast(){
+  G.players.forEach(function(q){
+    if(q.id===S.myId)return;
+    var c=conns[q.id];if(c&&c.open){try{c.send({t:'state',v:viewFor(q.id)});}catch(e){}}
+  });
+  onState(viewFor(S.myId));
+}
+
+// ---------- networking ----------
+function act(a){
+  if(S.isHost)apply(S.myId,a);
+  else if(hostConn&&hostConn.open)hostConn.send({t:'act',a:a.a,c:a.c,to:a.to,n:a.n,flip:a.flip});
+  else toast('Geen verbinding met de tafel');
+}
+function onState(v){
+  var prevTop=S.view&&S.view.top;S.view=v;
+  if(S.sel&&v.hand.indexOf(S.sel)<0){S.sel=null;S.passMode=false;}
+  S.screen=v.started?'game':'lobby';
+  render();
+}
+function needPeer(){
+  if(typeof Peer==='undefined'){S.err='De verbindingsbibliotheek kon niet laden. Heb je internet?';S.screen='error';render();return false;}
+  return true;
+}
+function startHost(){
+  if(!needPeer())return;
+  S.isHost=true;S.code=genCode();S.screen='connecting';S.status='Tafel openen…';render();
+  peer=new Peer(PREFIX+S.code,{debug:0});
+  peer.on('open',function(id){
+    S.myId=id;G={started:false,players:[],deck:[],discard:[],hands:{},turn:0,log:[]};
+    hostJoin(id,S.name,null);
+  });
+  peer.on('connection',function(conn){
+    conn.on('data',function(d){
+      if(!d||typeof d!=='object')return;
+      if(d.t==='join')hostJoin(conn.peer,d.name,conn);
+      else if(d.t==='act')apply(conn.peer,d);
+    });
+    conn.on('close',function(){var p=pl(conn.peer);if(p){p.online=false;addLog(p.name+' is weg');}delete conns[conn.peer];broadcast();});
+  });
+  peer.on('disconnected',function(){try{peer.reconnect();}catch(e){}});
+  peer.on('error',function(e){
+    if(e.type==='unavailable-id'){try{peer.destroy();}catch(x){}startHost();return;}
+    if(S.screen==='connecting'){S.err='Kon geen tafel openen ('+e.type+').';S.screen='error';render();}
+    else toast('Verbindingsfout: '+e.type);
+  });
+}
+function joinTable(code){
+  if(!needPeer())return;
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length<4){toast('Vul een geldige tafelcode in');return;}
+  S.isHost=false;S.code=code;S.screen='connecting';S.status='Verbinden met tafel '+code+'…';render();
+  if(peer){try{peer.destroy();}catch(e){}}
+  peer=new Peer({debug:0});
+  peer.on('open',function(id){
+    S.myId=id;
+    hostConn=peer.connect(PREFIX+code,{reliable:true});
+    var ok=false;
+    var timer=setTimeout(function(){if(!ok){S.err='Tafel '+code+' reageert niet. Klopt de code, en staat de host-telefoon aan?';S.screen='error';render();}},15000);
+    hostConn.on('open',function(){ok=true;clearTimeout(timer);hostConn.send({t:'join',name:S.name});});
+    hostConn.on('data',function(d){
+      if(d&&d.t==='state')onState(d.v);
+      else if(d&&d.t==='full'){S.err='Deze tafel is vol (max 8).';S.screen='error';render();}
+    });
+    hostConn.on('close',function(){if(S.screen!=='home'){S.err='De verbinding met de tafel is verbroken. Opnieuw meedoen met dezelfde naam geeft je je kaarten terug.';S.screen='error';render();}});
+  });
+  peer.on('error',function(e){
+    S.err=e.type==='peer-unavailable'?'Tafel '+code+' niet gevonden. Klopt de code?':'Verbindingsfout ('+e.type+').';
+    S.screen='error';render();
+  });
+}
+function leave(){
+  try{if(peer)peer.destroy();}catch(e){}
+  peer=null;hostConn=null;conns={};S.view=null;S.sel=null;S.passMode=false;S.tableMode=false;S.menu=false;S.screen='home';
+  if(isWeb()&&location.hash)history.replaceState(null,'',location.pathname+location.search);
+  render();
+}
+
+// ---------- UI ----------
+var toastTimer;
+function toast(t){
+  var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}
+  el.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){el.remove();},2200);
+}
+function header(right){
+  return '<div class="row between"><div class="brand"><div class="logo"><i></i><i>♥</i></div>Zakdeck</div>'+(right||'')+'</div>';
+}
+function joinURL(){return location.origin+location.pathname+'#'+S.code;}
+
+function renderHome(){
+  var hash=isWeb()?location.hash.replace('#','').toUpperCase():'';
+  return header('<span class="chip">Geen app · geen server</span>')+
+  '<div><h1>Elk kaartspel op zak</h1><p class="muted" style="margin-top:6px">Open een tafel, laat de anderen de code invullen en speel met jullie telefoons als kaarten.</p></div>'+
+  '<div class="panel" style="display:flex;flex-direction:column;gap:10px"><label class="label" for="nm">Jouw naam</label><input id="nm" class="field" maxlength="16" placeholder="Bijv. Michael" value="'+esc(S.name)+'" autocomplete="nickname"></div>'+
+  (hash?'':'<button class="btn primary" data-a="host">Nieuwe tafel openen</button>')+
+  '<div class="panel" style="display:flex;flex-direction:column;gap:10px"><label class="label" for="cd">Meedoen met een code</label><div class="row"><input id="cd" class="field" maxlength="6" placeholder="K7QX4" value="'+esc(hash)+'" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700" autocapitalize="characters" autocomplete="off"><button class="btn'+(hash?' primary':'')+'" data-a="join" style="height:50px">Meedoen</button></div></div>'+
+  (hash?'<button class="btn ghost" data-a="host">Of zelf een nieuwe tafel openen</button>':'')+
+  '<p class="muted" style="font-size:12px">Telefoons verbinden direct met elkaar (WebRTC). Lukt verbinden niet? Zet iedereen op dezelfde wifi of hotspot.</p>';
+}
+function playersList(v){
+  return v.players.map(function(p){
+    var st=p.id===v.players[0].id?'host':(p.online?'verbonden':'weg');
+    return '<div class="player"><div class="av" style="background:'+p.color+'">'+esc(p.name.charAt(0).toUpperCase())+'</div><span style="flex:1;font-weight:500">'+esc(p.name)+(p.id===S.myId?' (jij)':'')+'</span><span style="font-size:13px;color:'+(p.online?'#9BD3B5':'#F2A07B')+'">'+st+'</span></div>';
+  }).join('');
+}
+function qrSVG(){
+  if(!isWeb()||typeof qrcode==='undefined')return '';
+  try{var q=qrcode(0,'M');q.addData(joinURL());q.make();return q.createSvgTag({cellSize:4,margin:0,scalable:true});}catch(e){return '';}
+}
+function renderLobby(){
+  var v=S.view;var qr=qrSVG();
+  var h=header('<button class="btn small ghost" data-a="leave">Verlaten</button>')+
+  '<div><h1>'+(S.isHost?'Jouw tafel':'Aan tafel')+'</h1><p class="muted" style="margin-top:6px">'+(S.isHost?'Laat de anderen deze code invullen'+(qr?' of de QR scannen':'')+'.':'Wachten tot de host het spel start…')+'</p></div>'+
+  '<div class="qrbox">'+(qr||'')+'<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="label" style="color:#4C5E55">Tafelcode</span><span class="code">'+esc(S.code)+'</span>'+
+  (isWeb()?'<button class="btn small" data-a="share" style="background:#14231C;color:#F4EFE3">Link delen</button>':'<span style="font-size:13px;color:#4C5E55">Anderen openen ook Zakdeck en vullen deze code in.</span>')+'</div></div>'+
+  '<div style="display:flex;flex-direction:column;gap:6px"><span class="label">Aan tafel · '+v.players.length+'</span>'+playersList(v)+'</div>';
+  if(S.isHost){
+    h+='<div class="panel" style="display:flex;flex-direction:column;gap:6px"><div class="row between"><span style="font-weight:600">Kaarten per speler</span><div class="stepper"><button data-a="n-" aria-label="Minder">−</button><b>'+settings.n+'</b><button data-a="n+" aria-label="Meer">+</button></div></div>'+
+    '<label class="check"><input type="checkbox" id="flip" '+(settings.flip?'checked':'')+'> Bovenste kaart open op de aflegstapel</label>'+
+    '<p class="muted" style="font-size:12px">Vrije tafel: jullie spelen met je eigen regels. Pesten, Zweeds pesten, klaverjassen – alles kan.</p></div>'+
+    '<div style="flex:1"></div><button class="btn primary" data-a="start">Start spel</button>';
+  } else h+='<div style="flex:1"></div><div class="spin"></div>';
+  return h;
+}
+function oppsHTML(v){
+  return '<div class="opps">'+v.players.filter(function(p){return p.id!==S.myId;}).map(function(p){
+    var cls='opp'+(p.id===v.turnId?' turn':'')+(S.passMode?' target':'');
+    return '<button class="'+cls+'" '+(S.passMode?'data-a="passto" data-to="'+esc(p.id)+'"':'tabindex="-1"')+'><div class="av" style="background:'+p.color+'">'+esc(p.name.charAt(0).toUpperCase())+'</div><div><b>'+esc(p.name)+'</b><small>'+p.count+' kaart'+(p.count===1?'':'en')+(p.online?'':' · weg')+'</small></div></button>';
+  }).join('')+'</div>';
+}
+function pilesHTML(v){
+  return '<div class="piles"><button class="pile" data-a="draw" aria-label="Pak een kaart van de trekstapel">'+(v.deck?backHTML():'<div class="empty">leeg</div>')+'<span>Trekstapel · '+v.deck+'</span></button>'+
+  '<div class="pile">'+(v.top?cardHTML(v.top,'','style="transform:rotate(4deg)"'):'<div class="empty">leeg</div>')+'<span>Aflegstapel · '+v.discard+'</span></div></div>';
+}
+function turnName(v){for(var i=0;i<v.players.length;i++)if(v.players[i].id===v.turnId)return v.players[i].id===S.myId?'Jij':v.players[i].name;return '';}
+function handHTML(v){
+  var h=v.hand,n=h.length;
+  if(!n)return '<div class="hand"><span class="none">Geen kaarten in je hand</span></div>';
+  var W=Math.min(window.innerWidth,480)-40,cw=66;
+  var step=n>1?Math.min(46,(W-cw)/(n-1)):0,mid=(n-1)/2,maxRot=n>9?2.5:5;
+  return '<div class="hand">'+h.map(function(c,i){
+    var on=S.sel===c;var rot=((i-mid)*maxRot*(7/Math.max(n,7))).toFixed(1);
+    var lift=on?-26:Math.abs(i-mid)*(n>9?1.5:3.5);
+    var st='margin-left:'+(i?(step-cw):0)+'px;transform:translateY('+lift+'px) rotate('+rot+'deg);z-index:'+(i+1);
+    return '<button style="background:none;padding:0;'+st+';position:relative" data-a="sel" data-c="'+esc(c)+'" aria-label="'+esc(c)+(on?' gekozen':'')+'">'+cardHTML(c,on?'sel':'','')+'</button>';
+  }).join('')+'</div>';
+}
+function renderGame(){
+  var v=S.view;if(S.tableMode)return renderTable();
+  var mine=v.turnId===S.myId;
+  var h='<div class="row"><button class="btn small ghost" data-a="menu" aria-label="Menu" style="width:44px;padding:0">☰</button><div style="flex:1;display:flex;flex-direction:column"><b style="font-size:17px">Vrije tafel</b><span style="font-size:12px;color:#BFD6CA">Tafel '+esc(S.code)+' · '+v.players.length+' speler'+(v.players.length===1?'':'s')+'</span></div>'+
+  (mine?'<span class="chip gold">Jouw beurt</span>':'<span class="chip">'+esc(turnName(v))+' is aan de beurt</span>')+'</div>';
+  if(S.menu){
+    h+='<div class="panel menu"><button class="btn" data-a="table">Tafelmodus (telefoon in het midden)</button>'+
+    (S.isHost?'<button class="btn" data-a="newgame">Nieuw potje (opnieuw delen)</button><button class="btn" data-a="recycle">Aflegstapel terugschudden</button>':'')+
+    '<button class="btn ghost" data-a="leave">Tafel verlaten</button></div>';
+  }
+  if(v.players.length>1)h+=oppsHTML(v);
+  h+='<div class="table">'+pilesHTML(v)+'<div class="lastlog">'+esc(v.log[0]||'')+'</div></div>';
+  h+='<div class="row between"><span class="label">Jouw hand · '+v.hand.length+'</span><div class="row" style="gap:6px"><button class="btn small ghost" data-a="take" '+(v.top?'':'disabled')+'>Pak aflegkaart</button><button class="btn small ghost" data-a="sort">Sorteer</button></div></div>';
+  h+=handHTML(v);
+  if(S.passMode){
+    h+='<div class="panel center" style="display:flex;flex-direction:column;gap:10px"><span>Tik op de speler die '+esc(S.sel)+' krijgt</span><button class="btn ghost" data-a="cancelpass">Annuleren</button></div>';
+  } else {
+    h+='<div class="grid3"><button class="btn primary" style="grid-column:span 3" data-a="play" '+(S.sel?'':'disabled')+'>'+(S.sel?'Leg '+esc(S.sel)+' op':'Tik een kaart aan')+'</button>'+
+    '<button class="btn" data-a="draw">Pak kaart</button><button class="btn" data-a="pass" '+(S.sel&&v.players.length>1?'':'disabled')+'>Geef aan…</button><button class="btn" data-a="end">Beurt klaar</button></div>';
+  }
+  return h;
+}
+function renderTable(){
+  var v=S.view;
+  return '<div class="row between"><div style="display:flex;flex-direction:column"><b style="font-size:18px">Tafelmodus</b><span style="font-size:12px;color:#BFD6CA">Tafel '+esc(S.code)+' · leg deze telefoon in het midden</span></div><button class="btn small" data-a="table">Mijn hand</button></div>'+
+  '<div class="seats">'+v.players.map(function(p){return '<div class="seat'+(p.id===v.turnId?' turn':'')+'"><div class="av" style="background:'+p.color+'">'+esc(p.name.charAt(0).toUpperCase())+'</div><b>'+esc(p.name)+'</b><small>'+p.count+' kaarten'+(p.online?'':' · weg')+'</small></div>';}).join('')+'</div>'+
+  '<div class="table big"><div class="turnline">Aan de beurt: '+esc(turnName(v))+'</div>'+pilesHTML(v)+'</div>'+
+  '<div class="log"><span class="label">Laatste zetten</span>'+v.log.slice(0,4).map(function(l){return '<div>'+esc(l)+'</div>';}).join('')+'</div>';
+}
+function render(){
+  var app=document.getElementById('app'),h='';
+  if(S.screen==='home')h=renderHome();
+  else if(S.screen==='connecting')h=header('')+'<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px" class="center"><div class="spin"></div><p class="muted">'+esc(S.status)+'</p></div><button class="btn ghost" data-a="leave">Annuleren</button>';
+  else if(S.screen==='error')h=header('')+'<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px" class="center"><h1 style="font-size:24px">Oeps</h1><p class="muted">'+esc(S.err)+'</p></div>'+(S.code&&!S.isHost?'<button class="btn primary" data-a="rejoin">Opnieuw meedoen</button>':'')+'<button class="btn ghost" data-a="leave">Terug naar start</button>';
+  else if(S.screen==='lobby')h=renderLobby();
+  else if(S.screen==='game')h=renderGame();
+  app.innerHTML=h;
+}
+
+// ---------- events ----------
+function readName(){var el=document.getElementById('nm');if(el){S.name=el.value.trim().slice(0,16);store('zakdeck-name',S.name);}return S.name;}
+document.addEventListener('click',function(e){
+  var t=e.target.closest('[data-a]');if(!t||t.disabled)return;
+  var a=t.getAttribute('data-a');
+  switch(a){
+    case 'host': if(!readName()){toast('Vul eerst je naam in');return;} startHost();break;
+    case 'join': if(!readName()){toast('Vul eerst je naam in');return;} joinTable(document.getElementById('cd').value);break;
+    case 'rejoin': joinTable(S.code);break;
+    case 'leave': leave();break;
+    case 'share':
+      if(navigator.share)navigator.share({title:'Zakdeck',text:'Kom kaarten! Tafelcode '+S.code,url:joinURL()}).catch(function(){});
+      else if(navigator.clipboard)navigator.clipboard.writeText(joinURL()).then(function(){toast('Link gekopieerd');});
+      break;
+    case 'n-': settings.n=Math.max(0,settings.n-1);render();break;
+    case 'n+': settings.n=Math.min(20,settings.n+1);render();break;
+    case 'start': case 'newgame':
+      var f=document.getElementById('flip');if(f)settings.flip=f.checked;
+      S.menu=false;act({a:'start',n:settings.n,flip:settings.flip});break;
+    case 'sel': var c=t.getAttribute('data-c');S.sel=S.sel===c?null:c;render();break;
+    case 'play': if(S.sel){var pc=S.sel;S.sel=null;act({a:'play',c:pc});}break;
+    case 'draw': act({a:'draw'});break;
+    case 'take': act({a:'take'});break;
+    case 'sort': act({a:'sort'});break;
+    case 'end': act({a:'end'});break;
+    case 'recycle': S.menu=false;act({a:'recycle'});break;
+    case 'pass': if(S.sel){S.passMode=true;render();}break;
+    case 'cancelpass': S.passMode=false;render();break;
+    case 'passto': var to=t.getAttribute('data-to');var gc=S.sel;S.passMode=false;S.sel=null;act({a:'pass',c:gc,to:to});break;
+    case 'menu': S.menu=!S.menu;render();break;
+    case 'table': S.tableMode=!S.tableMode;S.menu=false;render();break;
+  }
+});
+document.addEventListener('change',function(e){if(e.target&&e.target.id==='flip')settings.flip=e.target.checked;});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Enter')return;
+  if(e.target.id==='cd')document.querySelector('[data-a="join"]').click();
+  if(e.target.id==='nm'){var b=document.querySelector('[data-a="host"]');if(b)b.click();}
+});
+var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(S.screen==='game')render();},150);});
+window.addEventListener('beforeunload',function(e){if(S.isHost&&S.view&&S.view.players.length>1){e.preventDefault();e.returnValue='';}});
+render();
+})();
+</script>
+</body>
+</html>
