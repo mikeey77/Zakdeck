@@ -721,7 +721,7 @@ function broadcast(){
   saveHost();
   G.players.forEach(function(q){
     if(q.id===S.myId)return;
-    if(q.online&&conns[q.id])send({t:'state',v:viewFor(q.id)},q.id);
+    if(q.online&&conns[q.id])send({t:'state',v:viewFor(q.id),g:G},q.id);
   });
   onState(viewFor(S.myId));
 }
@@ -753,30 +753,76 @@ function needNet(){
   if(!window.RTCPeerConnection){S.err='Deze browser kan geen directe verbinding maken. Open Zakdeck in Safari of Chrome.';S.screen='error';render();return false;}
   return true;
 }
-function openRoom(code,onMsg){
+// Iedereen houdt een kopie van de tafel bij. Valt de host weg, dan neemt de volgende speler het over.
+var joinTimer=null,takeoverT=null;
+function openRoom(code){
   if(room){try{room.leave();}catch(e){}}
   var cfg=Object.assign({appId:APP_ID,identity:'none'},ICE);
   var tr=new URLSearchParams(location.search).get('relay');if(tr&&/^ws:\/\/localhost:\d+$/.test(tr))cfg.relayConfig={urls:[tr]};
   room=Trystero.joinRoom(cfg,code);
   msg=room.makeAction('m');
-  msg.onMessage(function(d,ctx){if(d&&typeof d==='object')onMsg(d,ctx.peerId);});
+  msg.onMessage(function(d,ctx){if(d&&typeof d==='object')onNet(d,ctx.peerId);});
+  room.onPeerJoin(function(c){if(S.isHost&&G.epoch)send({t:'host',code:S.code,epoch:G.epoch},c.peerId);});
+  room.onPeerLeave(function(c){
+    if(S.isHost){var p=pl(c.peerId);delete conns[c.peerId];if(p&&p.online){p.online=false;addLog(p.name+' is weg');broadcast();}}
+    else if(c.peerId===hostPeer&&S.screen!=='home'){S.lost=true;scheduleTakeover();render();}
+  });
   if(room.onError)room.onError(function(e){console.warn('room error',e);});
   return room.getSelf().then(function(me){S.myId=me.peerId;return me.peerId;});
+}
+function onNet(d,from){
+  if(d.t==='host'){
+    var ep=d.epoch||1;
+    if(S.isHost){if(G.epoch&&ep>G.epoch)demote(from,ep);else if(G.epoch)send({t:'host',code:S.code,epoch:G.epoch},from);return;}
+    if(ep<(S.epoch||0))return;
+    S.epoch=ep;hostPeer=from;S.lost=false;clearTimeout(takeoverT);clearTimeout(joinTimer);
+    if(S.screen==='connecting'){S.status='Gevonden! Aanschuiven…';render();}else render();
+    send({t:'join',name:S.name},from);return;
+  }
+  if(S.isHost){
+    if(d.t==='join'){conns[from]=true;hostJoin(from,d.name,true);}
+    else if(d.t==='act')apply(from,d);
+    return;
+  }
+  if(from!==hostPeer)return;
+  if(d.t==='state'){if(d.g)S.snap=d.g;setGuestSession(S.code);onState(d.v);}
+  else if(d.t==='err')toast(d.m);
+  else if(d.t==='full'){S.err='Deze tafel is vol (max 8).';S.screen='error';render();}
+}
+function scheduleTakeover(){
+  clearTimeout(takeoverT);
+  if(!S.snap||!S.snap.players)return;
+  var c=S.snap.players.filter(function(q){return q.id!==hostPeer;}).map(function(q){return q.id;});
+  var k=c.indexOf(S.myId);if(k<0)return;
+  takeoverT=setTimeout(function(){if(S.lost&&!S.isHost)becomeHost();},2500+k*7000);
+}
+function becomeHost(){
+  var old=hostPeer;
+  G=JSON.parse(JSON.stringify(S.snap));G.epoch=(G.epoch||1)+1;
+  S.isHost=true;S.epoch=G.epoch;hostPeer=null;S.lost=false;S.snap=null;
+  var peers=[];try{peers=Object.keys(room.getPeers());}catch(e){}
+  conns={};
+  G.players.forEach(function(q){if(q.id===S.myId)q.online=true;else if(peers.indexOf(q.id)>=0&&q.id!==old){q.online=true;conns[q.id]=true;}else q.online=false;});
+  var me=pl(S.myId),op=pl(old);
+  addLog((me?me.name:'Iemand')+' is nu de host'+(op?' · '+op.name+' is weg':''));
+  try{msg.send({t:'host',code:S.code,epoch:G.epoch}).catch(function(){});}catch(e){}
+  toast('Jij bent nu de host');
+  broadcast();
+}
+function demote(from,ep){
+  S.isHost=false;S.epoch=ep;hostPeer=from;S.lost=false;store('zakdeck-host','');
+  toast('Iemand anders is nu de host, je schuift weer aan');
+  send({t:'join',name:S.name},from);
 }
 function startHost(restore){
   if(!needNet())return;
   S.isHost=true;S.code=restore?restore.code:genCode();S.screen='connecting';S.status=restore?'Tafel '+S.code+' herstellen…':'Tafel openen…';render();
   conns={};
-  openRoom(S.code,function(d,from){
-    if(d.t==='join'){conns[from]=true;hostJoin(from,d.name,true);}
-    else if(d.t==='act')apply(from,d);
-  });
-  room.onPeerJoin(function(c){send({t:'host',code:S.code},c.peerId);});
-  room.onPeerLeave(function(c){var p=pl(c.peerId);delete conns[c.peerId];if(p){p.online=false;addLog(p.name+' is weg');broadcast();}});
-  room.getSelf().then(function(me){
-    S.myId=me.peerId;
-    if(restore){G=restore.G;remapId(restore.myId,me.peerId);G.players.forEach(function(q){q.online=q.id===me.peerId;});addLog('Tafel hersteld · spelers kunnen terugkomen');broadcast();}
-    else{G=freshG();hostJoin(me.peerId,S.name,null);}
+  openRoom(S.code).then(function(id){
+    if(restore){G=restore.G;remapId(restore.myId,id);G.epoch=G.epoch||1;G.players.forEach(function(q){q.online=q.id===id;});addLog('Tafel hersteld · spelers kunnen terugkomen');
+      try{msg.send({t:'host',code:S.code,epoch:G.epoch}).catch(function(){});}catch(e){}broadcast();}
+    else{G=freshG();G.epoch=1;hostJoin(id,S.name,null);}
+    S.epoch=G.epoch;
   }).catch(function(e){S.err='Kon geen tafel openen ('+(e&&e.message||e)+').';S.screen='error';render();});
 }
 function setGuestSession(code){store('zakdeck-guest',JSON.stringify({code:code,name:S.name,ts:Date.now()}));}
@@ -784,22 +830,12 @@ function joinTable(code){
   if(!needNet())return;
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length<4){toast('Vul een geldige tafelcode in');return;}
-  S.isHost=false;S.code=code;S.screen='connecting';S.status='Zoeken naar tafel '+code+'…';render();
+  S.isHost=false;S.code=code;S.screen='connecting';S.status='Zoeken naar tafel '+code+'…';S.epoch=0;render();
   setGuestSession(code);
   hostPeer=null;
-  var timer=setTimeout(function(){if(!hostPeer&&S.screen==='connecting'){S.err='Tafel '+code+' niet gevonden. Klopt de code, en staat Zakdeck open op de telefoon van de host? Zitten jullie op verschillende netwerken, probeer dan dezelfde wifi of een hotspot.';S.screen='error';render();}},30000);
-  openRoom(code,function(d,from){
-    if(d.t==='host'){
-      if(true){hostPeer=from;S.lost=false;clearTimeout(timer);if(S.screen==='connecting'){S.status='Gevonden! Aanschuiven…';render();}send({t:'join',name:S.name},from);}
-      return;
-    }
-    if(from!==hostPeer)return;
-    if(d.t==='state'){setGuestSession(code);onState(d.v);}
-    else if(d.t==='err')toast(d.m);
-    else if(d.t==='full'){S.err='Deze tafel is vol (max 8).';S.screen='error';render();}
-  });
-  room.onPeerLeave(function(c){if(c.peerId===hostPeer&&S.screen!=='home'){S.lost=true;render();}});
-  room.getSelf().catch(function(e){clearTimeout(timer);S.err='Verbindingsfout ('+(e&&e.message||e)+').';S.screen='error';render();});
+  clearTimeout(joinTimer);
+  joinTimer=setTimeout(function(){if(!hostPeer&&S.screen==='connecting'){S.err='Tafel '+code+' niet gevonden. Klopt de code, en staat Zakdeck open bij iemand aan tafel? Zitten jullie op verschillende netwerken, probeer dan dezelfde wifi of een hotspot.';S.screen='error';render();}},30000);
+  openRoom(code).catch(function(e){clearTimeout(joinTimer);S.err='Verbindingsfout ('+(e&&e.message||e)+').';S.screen='error';render();});
 }
 function hardRejoin(){store('zakdeck-autojoin',JSON.stringify({code:S.code,ts:Date.now()}));try{if(room)room.leave();}catch(e){}location.reload();}
 
@@ -1117,7 +1153,7 @@ function renderBussen(v){
     if(recent)h+='<div class="log">'+recent+'</div>';
     h+='<div class="row between"><span class="label">Jouw kaarten · '+v.hand.length+'</span></div>'+handHTML(v,{emptyText:'Geen kaarten meer'});
     var sel=S.sel.length?v.hand[S.sel[0]]:null;
-    if(B.open&&sel)h+='<div class="panel col"><b>Leg '+esc(label(sel))+' neer als '+esc(rank(B.pyr[B.open-1]))+(rank(sel)!==rank(B.pyr[B.open-1])?' (bluf!)':'')+' · wie drinkt?</b>'+playerPicker(v,'bclaim')+'</div>';
+    if(B.open&&sel)h+='<div class="panel col"><b>Leg '+esc(label(sel))+' neer als '+esc(rank(B.pyr[B.open-1]))+(rank(sel)!==rank(B.pyr[B.open-1])?' (bluf!)':'')+' · wie drinkt?</b>'+(v.players.length>1?playerPicker(v,'bclaim'):'<p class="tiny">Er zit nog niemand anders aan tafel om te laten drinken. Bluf! kan alleen de speler roepen die jij kiest.</p>')+'</div>';
     else if(B.open)h+='<p class="tiny center">Heb je een '+esc(rank(B.pyr[B.open-1]))+'? Tik hem aan. Bluffen mag ook.</p>';
     if(S.isHost)h+='<button class="btn primary" data-a="bflip" '+(openClaims.length?'disabled':'')+'>'+(B.open<10?'Volgende kaart omdraaien':'Naar de bus!')+'</button>';
     return h;
@@ -1192,7 +1228,7 @@ function render(){
     else if(v.mode==='eenendertig')h=renderEen(v);
     else h=renderFree(v);
   }
-  if(S.lost&&!S.isHost&&(S.screen==='game'||S.screen==='lobby'))h='<div class="panel col" style="background:#8E2C2C"><b>Verbinding met de host kwijt</b><span class="tiny" style="color:#F4EFE3">We wachten tot hij terug is. Duurt het lang? Druk op opnieuw verbinden; met dezelfde naam krijg je je kaarten terug.</span><div class="grid2"><button class="btn primary" data-a="rejoin">Opnieuw verbinden</button><button class="btn ghost" data-a="leave">Stoppen</button></div></div>'+h;
+  if(S.lost&&!S.isHost&&(S.screen==='game'||S.screen==='lobby'))h='<div class="panel col" style="background:#8E2C2C"><b>Host is weg · de tafel wordt overgenomen…</b><span class="tiny" style="color:#F4EFE3">Binnen een paar seconden neemt een andere speler de tafel over en gaat het potje gewoon door. Lukt dat niet? Druk op opnieuw verbinden; met dezelfde naam krijg je je kaarten terug.</span><div class="grid2"><button class="btn primary" data-a="rejoin">Opnieuw verbinden</button><button class="btn ghost" data-a="leave">Stoppen</button></div></div>'+h;
   app.innerHTML=h;
 }
 
