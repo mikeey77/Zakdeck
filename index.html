@@ -185,7 +185,7 @@ var RULES={
   zweeds:['Je hebt 3 blinde, 3 open en 3 handkaarten. Ruil eerst je handkaarten met je open kaarten.','Leg een kaart die gelijk of hoger is. Meerdere dezelfde tegelijk mag.','Kun je niet, dan pak je de hele stapel.','Zolang de pot niet leeg is vul je aan tot 3.','Hand leeg: speel je open kaarten, daarna je blinde (op de gok).','2 = reset · 3 en joker = doorzichtig · 7 = volgende lager · 10 of 4 dezelfde = stapel brandt, nog een keer.','Inspringen (3+ spelers): leg dezelfde kaart buiten je beurt op.','Wie als laatste kaarten heeft is de Zweed.'],
   balzak:['Iedereen 5 kaarten. Op je beurt gooi je af en pak je 1 kaart.','Afgooien: 1 kaart, 2+ dezelfde of 4 oplopende.','Pakken: van de stapel of uit wat de vorige afgooide.','Boer −1, joker 0, aas 1, 2–10 de waarde, vrouw en heer 10.','Denk je dat je de laagste hand hebt? Roep Balzak in plaats van afgooien.','Iedereen telt zijn handwaarde op bij zijn strafpunten. Foute balzak = straf voor de roeper.'],
   eenendertig:['Spel met 32 kaarten (7 t/m aas). Iedereen 3 kaarten, 3 open op tafel en 1 blinde kaart.','Op je beurt ruil je 1 kaart met tafel, of pak je de blinde en leg je jouw kaart dicht terug.','Punten: hoogste totaal in één kleur (aas 11, plaatjes 10). Drie dezelfde = 30½.','7-8-9-regel: 3 opeenvolgende op tafel of in je hand mag je vervangen door 3 nieuwe.','De startspeler mag op zijn eerste beurt al zijn 3 kaarten met tafel ruilen.','Geen kloppen: wie past stopt de ronde meteen. Ook 31 stopt de ronde.','De laagste hand verliest een leven. Wie als laatste over is wint.'],
-  bussen:['Ronde 1: raad 4 kaarten – rood/zwart, hoger/lager, binnen/buiten, welke kleur. Fout = slokken (1 t/m 4).','Ronde 2: de piramide gaat open. Heb je dezelfde kaart? Leg hem neer en laat iemand drinken (rij 1 = 1 slok … top = 4).','Bluffen mag! Denk je dat iemand bluft, roep Bluf: wie ongelijk heeft drinkt dubbel.','Ronde 3: wie de meeste kaarten over heeft gaat met de lange bus: hoger of lager raden tot het eind.','Fout = drinken en opnieuw beginnen. Gelijke kaart? Gooi iemand anders in de bus, jij bent klaar.'],
+  bussen:['Ronde 1: raad 4 kaarten – rood/zwart, hoger/lager, binnen/buiten, heb je hem al of niet. Fout = slokken (1 t/m 4).','Vraag 4: heb je die kleur al, of wordt het Disco (een kleur die je nog niet hebt)? Disco goed = de rest drinkt 4.','Ronde 2: de piramide gaat open. Heb je dezelfde kaart? Leg hem neer en laat iemand drinken (rij 1 = 1 slok … top = 4).','Bluffen mag! Denk je dat iemand bluft, roep Bluf: wie ongelijk heeft drinkt dubbel.','Ronde 3: wie de meeste kaarten over heeft gaat met de lange bus: hoger of lager raden tot het eind.','Fout = drinken en opnieuw beginnen. Gelijke kaart? Gooi iemand anders in de bus, jij bent klaar.'],
   kings:['Om de beurt trek je een kaart. Elke kaart is een opdracht.','A waterval · 2 jij · 3 ikke · 4 vloer · 5 jongens · 6 meiden · 7 hemel · 8 maatje · 9 rijmen · 10 categorie · B regel · V vragenmeester · H koningsbeker.','Wie de 4e heer trekt drinkt de koningsbeker leeg.','Drinken mag ook met fris of water.']
 };
 
@@ -570,7 +570,7 @@ function kAct(p,from,a){
 }
 
 // ----- Bussen (host) -----
-var BQ=['Rood of zwart?','Hoger of lager?','Binnen of buiten?','Welke kleur?'];
+var BQ=['Rood of zwart?','Hoger of lager?','Binnen of buiten?','Heb je hem al of niet?'];
 function buDraw(){if(!G.deck.length){var used={};G.deck=newDeck(0,1);}return G.deck.pop();}
 function buRow(i){return i<4?1:(i<7?2:(i<9?3:4));}
 function buAct(p,from,a){
@@ -583,10 +583,12 @@ function buAct(p,from,a){
     if(B.q===0)ok=(ans==='rood')===isRed(c);
     else if(B.q===1){var v0=ZVAL[rank(hand[0])];ok=ans==='hoger'?v>v0:(ans==='lager'?v<v0:false);}
     else if(B.q===2){var x=ZVAL[rank(hand[0])],y=ZVAL[rank(hand[1])],lo=Math.min(x,y),hi=Math.max(x,y);ok=ans==='binnen'?(v>lo&&v<hi):(ans==='buiten'?(v<lo||v>hi):false);}
-    else ok=ans===suit(c);
+    else{var have=hand.map(suit);ok=ans==='disco'?have.indexOf(suit(c))<0:have.indexOf(suit(c))>=0;}
+    var disco=B.q===3&&ans==='disco';
     hand.push(c);B.last={by:from,card:c,ok:ok,ans:ans,q:B.q};
     addLog(p.name+' zegt '+ans+' en trekt '+label(c)+(ok?': goed!':': fout'));
-    if(!ok)drink(from,B.q+1,'fout geraden');
+    if(disco&&ok){addLog('DISCO! Iedereen behalve '+p.name+' drinkt');G.players.forEach(function(q){if(q.id!==from)drink(q.id,4,'disco van '+p.name);});}
+    else if(!ok)drink(from,B.q+1,disco?'geen disco':'fout geraden');
     B.answered++;G.turn=nextActive(G.turn,1);
     if(B.answered>=G.players.length){B.answered=0;B.q++;G.turn=G.starter;
       if(B.q>=4){B.phase='pyr';B.pyr=[];for(var i=0;i<10;i++)B.pyr.push(buDraw());B.open=0;addLog('Ronde 2: de piramide! De host draait de kaarten om.');}
@@ -1100,8 +1102,8 @@ function renderBussen(v){
       (L?'<div class="center">'+cardHTML(L.card,popCls(L.card+L.by+L.q),'style="margin:0 auto"')+'<p class="muted" style="margin-top:8px">'+esc(lp?(lp.id===S.myId?'Jij':lp.name):'')+' zei '+esc(L.ans)+': '+(L.ok?'goed!':'fout')+'</p></div>':'')+'</div>';
     h+='<div class="row between"><span class="label">Jouw kaarten</span></div>'+handHTML(v,{emptyText:'Nog geen kaarten'});
     if(mine){
-      var opts=B.q===0?[['rood','Rood'],['zwart','Zwart']]:B.q===1?[['hoger','Hoger'],['lager','Lager']]:B.q===2?[['binnen','Binnen'],['buiten','Buiten']]:[['♥','♥ Harten'],['♦','♦ Ruiten'],['♠','♠ Schoppen'],['♣','♣ Klaveren']];
-      h+='<div class="grid2">'+opts.map(function(o){return '<button class="btn primary" data-a="bask" data-ans="'+o[0]+'">'+o[1]+'</button>';}).join('')+'</div>';
+      var opts=B.q===0?[['rood','Rood'],['zwart','Zwart']]:B.q===1?[['hoger','Hoger'],['lager','Lager']]:B.q===2?[['binnen','Binnen'],['buiten','Buiten']]:[['al','Heb ik al']];
+      h+='<div class="grid2">'+opts.map(function(o){return '<button class="btn primary" data-a="bask" data-ans="'+o[0]+'">'+o[1]+'</button>';}).join('')+(B.q===3?'<button class="btn danger" data-a="bask" data-ans="disco">Disco!</button><p class="tiny" style="grid-column:span 2">Komt er een kleur die je al hebt, of wordt het disco (een nieuwe kleur)? Disco goed = de rest drinkt 4.</p>':'')+'</div>';
     } else h+='<p class="tiny center">'+esc(turnName(v))+' is aan de beurt</p>';
     return h;
   }
